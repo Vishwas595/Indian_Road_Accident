@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced India Road Accident Analytics</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root { --bg: #0f172a; --card-bg: #1e293b; --text: #f8fafc; --accent: #38bdf8; }
+        body { background-color: var(--bg); color: var(--text); font-family: 'Segoe UI', sans-serif; }
+        .navbar { background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border-bottom: 2px solid var(--accent); box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+        .card { background: var(--card-bg); border: 1px solid #334155; color: var(--text); border-radius: 12px; transition: transform 0.2s, box-shadow 0.2s; }
+        .card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(56, 189, 248, 0.2); }
+        .stat-value { font-size: 1.5rem; font-weight: bold; color: var(--accent); }
+        .stat-change { font-size: 0.75rem; margin-top: 4px; }
+        .stat-change.positive { color: #34d399; }
+        .stat-change.negative { color: #f87171; }
+        .filter-label { font-size: 0.8rem; color: #94a3b8; font-weight: 600; text-transform: uppercase; }
+        .chart-container { position: relative; height: 280px; }
+        .form-select { background-color: #0f172a; border-color: #334155; color: white; transition: all 0.3s; }
+        .form-select:focus { background-color: #0f172a; color: white; border-color: var(--accent); box-shadow: 0 0 0 0.2rem rgba(56, 189, 248, 0.25); }
+        #dashboardContent { display: none; }
+        .upload-area { border: 2px dashed #334155; padding: 40px; border-radius: 15px; background: #1e293b; transition: 0.3s; cursor: pointer; }
+        .upload-area:hover { border-color: var(--accent); background: #334155; }
+        .btn-reset { background: #ef4444; border: none; transition: 0.3s; }
+        .btn-reset:hover { background: #dc2626; transform: scale(1.05); }
+        .insight-badge { background: rgba(56, 189, 248, 0.1); border: 1px solid var(--accent); padding: 8px 12px; border-radius: 8px; font-size: 0.85rem; margin-top: 10px; }
+        .loading { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 9999; }
+        .spinner { width: 50px; height: 50px; border: 4px solid #334155; border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<nav class="navbar mb-4">
+    <div class="container-fluid">
+        <span class="navbar-brand text-white fw-bold">🇮🇳 Road Accident Intelligence System</span>
+        <div>
+            <span class="badge bg-primary me-2" id="recordCount">Waiting for file...</span>
+            <button class="btn btn-sm btn-reset" id="resetBtn" style="display:none;" onclick="resetDashboard()">↻ Reset</button>
+        </div>
+    </div>
+</nav>
+
+<div class="loading" id="loadingSpinner">
+    <div class="spinner"></div>
+</div>
+
+<div class="container">
+    <div class="upload-area text-center mb-4" id="uploadZone">
+        <h3>Upload Dataset</h3>
+        <p class="text-muted">Select <code>accident_prediction_india.csv</code> to begin analysis</p>
+        <input type="file" id="csvFile" accept=".csv" class="form-control w-50 mx-auto">
+    </div>
+
+    <div id="dashboardContent">
+        <div class="row g-3 mb-4">
+            <div class="col-md-3">
+                <label class="filter-label">STATE</label>
+                <select id="stateFilter" class="form-select" onchange="updateCharts()"></select>
+            </div>
+            <div class="col-md-3">
+                <label class="filter-label">ACCIDENT SEVERITY</label>
+                <select id="severityFilter" class="form-select" onchange="updateCharts()"></select>
+            </div>
+            <div class="col-md-3">
+                <label class="filter-label">VEHICLE TYPE</label>
+                <select id="vehicleFilter" class="form-select" onchange="updateCharts()"></select>
+            </div>
+            <div class="col-md-3">
+                <label class="filter-label">DRIVER GENDER</label>
+                <select id="genderFilter" class="form-select" onchange="updateCharts()">
+                    <option value="All">All Genders</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-3">
+                <div class="card p-3 text-center">
+                    <div class="small">Total Casualties</div>
+                    <div class="stat-value" id="kpiCasualties">0</div>
+                    <div class="stat-change" id="casualtiesChange"></div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card p-3 text-center">
+                    <div class="small">Total Fatalities</div>
+                    <div class="stat-value text-danger" id="kpiFatalities">0</div>
+                    <div class="stat-change" id="fatalitiesChange"></div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card p-3 text-center">
+                    <div class="small">Avg Speed Limit</div>
+                    <div class="stat-value text-warning" id="kpiSpeed">0 km/h</div>
+                    <div class="stat-change" id="speedChange"></div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card p-3 text-center">
+                    <div class="small">Alcohol Involvement</div>
+                    <div class="stat-value text-info" id="kpiAlcohol">0%</div>
+                    <div class="stat-change" id="alcoholChange"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-12">
+                <div class="card p-3">
+                    <h6 class="mb-2">🎯 Key Insights</h6>
+                    <div id="insights" class="d-flex flex-wrap gap-2"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-8">
+                <div class="card p-3">
+                    <h6 class="mb-3">Temporal Analysis: Accidents by Day of Week</h6>
+                    <div class="chart-container"><canvas id="dayChart"></canvas></div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card p-3">
+                    <h6 class="mb-3">Road Conditions Impact</h6>
+                    <div class="chart-container"><canvas id="roadConditionChart"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-md-4">
+                <div class="card p-3">
+                    <h6 class="mb-3">Lighting & Visibility</h6>
+                    <div class="chart-container"><canvas id="lightingChart"></canvas></div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card p-3">
+                    <h6 class="mb-3">Location Details</h6>
+                    <div class="chart-container"><canvas id="locationChart"></canvas></div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card p-3">
+                    <h6 class="mb-3">Driver Age Distribution</h6>
+                    <div class="chart-container"><canvas id="ageChart"></canvas></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let rawData = [];
+    let charts = {};
+    let baselineStats = null;
+
+    document.getElementById('csvFile').addEventListener('change', function(e) {
+        document.getElementById('loadingSpinner').style.display = 'block';
+        
+        Papa.parse(e.target.files[0], {
+            header: true,
+            dynamicTyping: true,
+            skipEmptyLines: true,
+            complete: function(results) {
+                rawData = results.data.filter(row => row['State Name']);
+                
+                setTimeout(() => {
+                    document.getElementById('loadingSpinner').style.display = 'none';
+                    document.getElementById('uploadZone').style.display = 'none';
+                    document.getElementById('dashboardContent').style.display = 'block';
+                    document.getElementById('resetBtn').style.display = 'inline-block';
+                    document.getElementById('recordCount').innerText = `${rawData.length} Records Loaded`;
+                    
+                    initFilters();
+                    calculateBaseline();
+                    updateCharts();
+                }, 500);
+            }
+        });
+    });
+
+    function resetDashboard() {
+        location.reload();
+    }
+
+    function calculateBaseline() {
+        baselineStats = {
+            casualties: rawData.reduce((s, d) => s + (d['Number of Casualties'] || 0), 0),
+            fatalities: rawData.reduce((s, d) => s + (d['Number of Fatalities'] || 0), 0),
+            avgSpeed: rawData.reduce((s, d) => s + (d['Speed Limit (km/h)'] || 0), 0) / rawData.length,
+            alcoholRate: (rawData.filter(d => d['Alcohol Involvement'] === 'Yes').length / rawData.length) * 100
+        };
+    }
+
+    function initFilters() {
+        const populate = (id, field) => {
+            const list = [...new Set(rawData.map(d => d[field]).filter(Boolean))].sort();
+            const el = document.getElementById(id);
+            el.innerHTML = `<option value="All">All ${field}s</option>`;
+            list.forEach(item => el.add(new Option(item, item)));
+        };
+        populate('stateFilter', 'State Name');
+        populate('severityFilter', 'Accident Severity');
+        populate('vehicleFilter', 'Vehicle Type Involved');
+    }
+
+    function updateCharts() {
+        const filters = {
+            state: document.getElementById('stateFilter').value,
+            severity: document.getElementById('severityFilter').value,
+            vehicle: document.getElementById('vehicleFilter').value,
+            gender: document.getElementById('genderFilter').value
+        };
+
+        const filtered = rawData.filter(d => {
+            return (filters.state === 'All' || d['State Name'] === filters.state) &&
+                   (filters.severity === 'All' || d['Accident Severity'] === filters.severity) &&
+                   (filters.vehicle === 'All' || d['Vehicle Type Involved'] === filters.vehicle) &&
+                   (filters.gender === 'All' || d['Driver Gender'] === filters.gender);
+        });
+
+        // Update KPIs with comparison
+        const totalCasualties = filtered.reduce((s, d) => s + (d['Number of Casualties'] || 0), 0);
+        const totalFatalities = filtered.reduce((s, d) => s + (d['Number of Fatalities'] || 0), 0);
+        const avgSpeed = filtered.reduce((s, d) => s + (d['Speed Limit (km/h)'] || 0), 0) / filtered.length;
+        const alcoholRate = (filtered.filter(d => d['Alcohol Involvement'] === 'Yes').length / filtered.length) * 100;
+
+        document.getElementById('kpiCasualties').innerText = totalCasualties.toLocaleString();
+        document.getElementById('kpiFatalities').innerText = totalFatalities.toLocaleString();
+        document.getElementById('kpiSpeed').innerText = Math.round(avgSpeed) + " km/h";
+        document.getElementById('kpiAlcohol').innerText = alcoholRate.toFixed(1) + "%";
+
+        // Show comparison if filters are active
+        const isFiltered = Object.values(filters).some(v => v !== 'All');
+        if (isFiltered && baselineStats) {
+            updateComparison('casualtiesChange', totalCasualties, baselineStats.casualties);
+            updateComparison('fatalitiesChange', totalFatalities, baselineStats.fatalities);
+            updateComparison('speedChange', avgSpeed, baselineStats.avgSpeed);
+            updateComparison('alcoholChange', alcoholRate, baselineStats.alcoholRate);
+        } else {
+            ['casualtiesChange', 'fatalitiesChange', 'speedChange', 'alcoholChange'].forEach(id => {
+                document.getElementById(id).innerHTML = '';
+            });
+        }
+
+        // Generate insights
+        generateInsights(filtered, filters);
+
+        // Chart 1: Day of Week with better styling
+        const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+        const dayData = days.map(day => filtered.filter(d => d['Day of Week'] === day).length);
+        renderChart('dayChart', 'line', days, dayData, '#38bdf8');
+
+        // Chart 2: Road Condition
+        renderChart('roadConditionChart', 'polarArea', ...getAggregated(filtered, 'Road Condition'));
+
+        // Chart 3: Lighting
+        renderChart('lightingChart', 'doughnut', ...getAggregated(filtered, 'Lighting Conditions'));
+
+        // Chart 4: Location Details
+        renderChart('locationChart', 'bar', ...getAggregated(filtered, 'Accident Location Details'), '#fbbf24');
+
+        // Chart 5: Driver Age
+        const ageBins = ["18-25", "26-35", "36-45", "46-60", "60+"];
+        const ageCounts = [
+            filtered.filter(d => d['Driver Age'] >= 18 && d['Driver Age'] <= 25).length,
+            filtered.filter(d => d['Driver Age'] > 25 && d['Driver Age'] <= 35).length,
+            filtered.filter(d => d['Driver Age'] > 35 && d['Driver Age'] <= 45).length,
+            filtered.filter(d => d['Driver Age'] > 45 && d['Driver Age'] <= 60).length,
+            filtered.filter(d => d['Driver Age'] > 60).length
+        ];
+        renderChart('ageChart', 'bar', ageBins, ageCounts, '#f87171');
+    }
+
+    function updateComparison(id, current, baseline) {
+        const diff = ((current - baseline) / baseline * 100);
+        const isPositive = diff > 0;
+        const arrow = isPositive ? '↑' : '↓';
+        const className = isPositive ? 'positive' : 'negative';
+        document.getElementById(id).innerHTML = `<span class="${className}">${arrow} ${Math.abs(diff).toFixed(1)}% vs baseline</span>`;
+    }
+
+    function generateInsights(data, filters) {
+        const insights = [];
+        
+        // Most dangerous day
+        const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+        const dayCounts = days.map(day => ({day, count: data.filter(d => d['Day of Week'] === day).length}));
+        const maxDay = dayCounts.reduce((max, d) => d.count > max.count ? d : max, dayCounts[0]);
+        insights.push(`Most accidents occur on <strong>${maxDay.day}</strong>`);
+        
+        // Alcohol involvement
+        const alcoholPct = (data.filter(d => d['Alcohol Involvement'] === 'Yes').length / data.length * 100);
+        if (alcoholPct > 30) {
+            insights.push(`<strong>${alcoholPct.toFixed(0)}%</strong> accidents involve alcohol`);
+        }
+        
+        // High severity
+        const severeCases = data.filter(d => d['Accident Severity'] === 'Fatal' || d['Accident Severity'] === 'Serious');
+        if (severeCases.length > 0) {
+            insights.push(`<strong>${(severeCases.length / data.length * 100).toFixed(0)}%</strong> are fatal/serious`);
+        }
+        
+        // Age risk
+        const youngDrivers = data.filter(d => d['Driver Age'] >= 18 && d['Driver Age'] <= 25);
+        if (youngDrivers.length / data.length > 0.25) {
+            insights.push(`Young drivers (18-25) represent <strong>${(youngDrivers.length / data.length * 100).toFixed(0)}%</strong> of cases`);
+        }
+
+        document.getElementById('insights').innerHTML = insights.map(i => 
+            `<div class="insight-badge">${i}</div>`
+        ).join('');
+    }
+
+    function getAggregated(data, key) {
+        const counts = {};
+        data.forEach(d => {
+            const val = d[key];
+            if (val) counts[val] = (counts[val] || 0) + 1;
+        });
+        return [Object.keys(counts), Object.values(counts)];
+    }
+
+    function renderChart(id, type, labels, data, color) {
+        if(charts[id]) charts[id].destroy();
+        const ctx = document.getElementById(id).getContext('2d');
+        
+        const palette = ['#38bdf8', '#fbbf24', '#f87171', '#34d399', '#a78bfa', '#f472b6'];
+
+        charts[id] = new Chart(ctx, {
+            type: type,
+            data: {
+                labels: labels,
+                datasets: [{
+                    data: data,
+                    backgroundColor: type === 'line' ? 'rgba(56, 189, 248, 0.1)' : (color || palette),
+                    borderColor: color || palette,
+                    borderWidth: 2,
+                    tension: 0.4,
+                    fill: type === 'line',
+                    pointBackgroundColor: '#38bdf8',
+                    pointBorderColor: '#fff',
+                    pointBorderWidth: 2,
+                    pointRadius: 4,
+                    pointHoverRadius: 6
+                }]
+            },
+            options: {
+                maintainAspectRatio: false,
+                responsive: true,
+                animation: {
+                    duration: 750,
+                    easing: 'easeInOutQuart'
+                },
+                plugins: { 
+                    legend: { 
+                        display: type !== 'bar' && type !== 'line', 
+                        labels: { 
+                            color: '#fff',
+                            padding: 15,
+                            font: { size: 11 }
+                        } 
+                    },
+                    tooltip: {
+                        backgroundColor: 'rgba(30, 41, 59, 0.95)',
+                        padding: 12,
+                        titleColor: '#38bdf8',
+                        bodyColor: '#fff',
+                        borderColor: '#38bdf8',
+                        borderWidth: 1
+                    }
+                },
+                scales: type === 'bar' || type === 'line' ? {
+                    y: { 
+                        grid: { color: '#334155' }, 
+                        ticks: { color: '#94a3b8' },
+                        beginAtZero: true
+                    },
+                    x: { 
+                        grid: { display: false }, 
+                        ticks: { color: '#94a3b8' }
+                    }
+                } : {}
+            }
+        });
+    }
+</script>
+</body>
+</html>
